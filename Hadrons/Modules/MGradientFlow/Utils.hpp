@@ -147,9 +147,8 @@ class Evolution {
         {};
 
         // clover //////////////////////////////////////////////////////////////////////
-        void siteClover(ComplexField &Clov, const std::vector<GaugeLinkField> &Fmunu)
+        void siteClover(GridBase *grid, ComplexField &Clov, const std::vector<GaugeLinkField> &Fmunu)
         {
-            GridBase *grid = Clov.Grid();
             GaugeLinkField scaledUnit(grid);
             scaledUnit = 1.0 / Nc;
             Clov = Zero();
@@ -162,37 +161,38 @@ class Evolution {
             }
         }
 
-        double avgClover(const GaugeField &Umu, const std::vector<GaugeLinkField> &Fmunu)
+        double avgClover(GridBase *grid, const GaugeField &Umu, const std::vector<GaugeLinkField> &Fmunu)
         {
-            ComplexField Clov(Umu.Grid());
+            ComplexField Clov(grid);
 
-            siteClover(Clov, Fmunu);
+            siteClover(grid, Clov, Fmunu);
             auto Tc = sum(Clov);
             auto c = TensorRemove(Tc);
 
-            double vol = Umu.Grid()->gSites();
+            double vol = grid->gSites();
 
             return c.real() / vol;
         }
 
-        // Polyakov loops in all directions using pre-extracted directional links.
-        std::array<ComplexD, Nd> avgPolyakovLoopMu(const std::vector<GaugeLinkField> &Udir) {
-            std::array<ComplexD, Nd> out;
+        // Polyakov loop in a single direction.
+        ComplexD avgPolyakovLoopMu(GridBase *grid, const std::vector<GaugeLinkField> &Udir, int mu) {
+            GaugeLinkField P(grid);
+            P = Udir[mu];
 
-            double vol = Udir[0].Grid()->gSites();
+            for (int t = 1; t < grid->GlobalDimensions()[mu]; t++) {
+                P = GImpl::CovShiftForward(Udir[mu], mu, P);
+            }
+
+            double vol = grid->gSites();
             RealD norm = 1.0 / (Nc * vol);
+            return sum(trace(P)) * norm;
+        }
 
-            for (int mu = 0; mu < Nd; mu++)
-            {
-                GaugeLinkField P(Udir[mu].Grid());
-
-                P = Udir[mu];
-
-                for (int t = 1; t < Udir[mu].Grid()->GlobalDimensions()[mu]; t++)
-                {
-                    P = GImpl::CovShiftForward(Udir[mu], mu, P);
-                }
-                out[mu] = sum(trace(P)) * norm;
+        // Polyakov loops in all directions using pre-extracted directional links.
+        std::array<ComplexD, Nd> avgPolyakovLoopAll(GridBase *grid, const std::vector<GaugeLinkField> &Udir) {
+            std::array<ComplexD, Nd> out;
+            for (int mu = 0; mu < Nd; mu++) {
+                out[mu] = avgPolyakovLoopMu(grid, Udir, mu);
             }
             return out;
         }
@@ -344,9 +344,9 @@ class Evolution {
             double Q = WilsonLoops<GImpl>::TopologicalCharge(Fmunu);
             double plaq = WilsonLoops<GImpl>::avgPlaquette(Udir);
             double rect = WilsonLoops<GImpl>::avgRectangle(Udir);
-            double clov = avgClover(Umu, Fmunu);
+            double clov = avgClover(grid, Umu, Fmunu);
             double act = SG.S(Umu, Udir);
-            std::array<ComplexD, Nd> poly = avgPolyakovLoopMu(Udir);
+            std::array<ComplexD, Nd> poly = avgPolyakovLoopAll(grid, Udir);
 
             result.flowtime.push_back(flowt);
             result.plaquette.push_back(plaq);
